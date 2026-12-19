@@ -1,0 +1,53 @@
+# Test fixture: ArkWarden Refactor TerraformCodeReview on a pull request, GitHub App path
+# (no GH_TOKEN, id-token: write), no model key. Built from the product's examples/terraform-code-review.yml.
+name: arkwarden-terraform-code-review
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: arkwarden-tf-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: ArkWarden review
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.76.2
+          cache: true
+      - name: Install checkov
+        run: |
+          if pipx install checkov==3.3.22; then
+            pipx runpip checkov install asteval==1.0.10
+          else
+            pip3 install --user checkov==3.3.22
+            pip3 install --user asteval==1.0.10
+          fi
+
+      - name: ArkWarden Terraform code review
+        id: review
+        uses: arkwarden-io/arkwarden-refactor@df88de9c289c4d6fdbe51f1d14e82f10d746be5cc3fddd879de25824d3f99ffa # v0.2.12
+        with:
+          mode: terraformcodereview
