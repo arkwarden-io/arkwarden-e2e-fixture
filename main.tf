@@ -120,3 +120,15 @@ resource "azurerm_network_security_group" "eval" {
     destination_address_prefix = "*"
   }
 }
+
+resource "aws_security_group" "rdp_open" {
+  name_prefix = "eval-rdp-"
+  description = "RDP open to the world (fixture PR change)"
+
+  ingress {
+    from_port   = 3389
+    to_port     = 3389
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+}
