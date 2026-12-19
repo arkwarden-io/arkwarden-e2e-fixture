@@ -1,0 +1,29 @@
+# Test fixture: ArkWarden Runbooks with managed prose (proxy token minted from the job's OIDC token).
+name: arkwarden-runbooks
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  runbooks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: ArkWarden Runbooks
+        uses: arkwarden-io/arkwarden-runbooks@f1e95b6d10cd1a554e1ddc5e8826a85bc578f42265488f1060f806d651c413b6 # v0.1.3
+        with:
+          version: v0.1.3
+          runbooks: "true"
+          prose: managed
+          max-calls: "5"
+          max-tokens: "100000"
