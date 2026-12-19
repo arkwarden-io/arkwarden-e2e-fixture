@@ -1,0 +1,62 @@
+# Test fixture: ArkWarden Refactor with NO model key, on a PUBLIC repository that is not connected
+# to ArkWarden Cloud (no api_token, no API_URL). Per the Refactor README ("What leaves the runner")
+# the run falls back to the free hosted model opencode/big-pickle: no secret, no spend.
+# Built from the product's own examples/compliance-audit.yml and examples/drift-detect.yml (agent job only).
+name: refactor-free-model
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Refactor mode to smoke-run
+        type: choice
+        default: complianceaudit
+        options:
+          - complianceaudit
+          - driftdetect
+
+permissions: {}
+
+concurrency:
+  group: refactor-free-model-${{ inputs.mode }}
+  cancel-in-progress: true
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - name: Setup Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.76.2
+          cache: true
+      - name: Install checkov
+        run: |
+          if pipx install checkov==3.3.22; then
+            pipx runpip checkov install asteval==1.0.10
+          else
+            pip3 install --user checkov==3.3.22
+            pip3 install --user asteval==1.0.10
+          fi
+
+      - name: ArkWarden Refactor (${{ inputs.mode }})
+        id: refactor
+        uses: arkwarden-io/arkwarden-refactor@df88de9c289c4d6fdbe51f1d14e82f10d746be5cc3fddd879de25824d3f99ffa # v0.2.12
+        with:
+          mode: ${{ inputs.mode }}
+          required_controls: ${{ inputs.mode == 'complianceaudit' && 'Cyber Essentials, NCSC Cloud Security Principles, SOC 2' || '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

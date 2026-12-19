@@ -1,0 +1,62 @@
+# .github/workflows/arkwarden-scan.yml
+name: ArkWarden Scan
+on:
+  pull_request:
+  push:
+    branches: [main] # your default branch: its run saves the blast document pull requests compare with
+permissions: {}
+concurrency:
+  group: arkwarden-scan-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }} # a newer push supersedes a pull request's scan
+jobs:
+  scan:
+    name: ArkWarden Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      gate: ${{ steps.scan.outputs.findings-gate }}
+      sarif: ${{ steps.scan.outputs.findings-sarif-path != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # full history, so the pull request's base can be read
+          persist-credentials: false
+      - id: scan
+        uses: arkwarden-io/arkwarden-scan@a14cbc4ea371fc7982b80937c211a0c280497cee1d30d34e7f751e90fd40d9b2 # v0.1.9
+        with:
+          # A failed gate fails a pull request's check. A push run must succeed: Blastmap compares pull requests
+          # with the last successful push run of this workflow, so a failed one would leave them without a base.
+          fail-on: ${{ github.event_name == 'pull_request' && 'fail' || 'never' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # Also after a failed gate, as long as Scan wrote its SARIF: the map shows what blocked the change.
+        if: ${{ !cancelled() && steps.scan.outputs.findings-sarif-path != '' }}
+        with:
+          name: arkwarden-scan-sarif
+          path: ${{ steps.scan.outputs.findings-sarif-path }}
+          retention-days: 1
+  map:
+    name: ArkWarden Blastmap
+    needs: scan
+    if: ${{ !cancelled() && needs.scan.outputs.sarif == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # find and download the base branch's blast document
+      pull-requests: write # Blastmap's one comment on the pull request
+      id-token: write # send the map to ArkWarden Cloud; this job runs no code from the pull request
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: arkwarden-scan-sarif
+          path: sarif
+      - uses: arkwarden-io/arkwarden-blastmap@e4890d4bd684659e2ce46123862f01bcc6fd65a90d98f768abb7ded1280d6192 # v0.2.6
+        with:
+          architecture: blastmap.arch.json # your architecture file
+          sarif: sarif/*.sarif
+          gate: ${{ needs.scan.outputs.gate }}

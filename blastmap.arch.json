@@ -1,0 +1,29 @@
+{
+  "schema": "blast.architecture/v2",
+  "title": "arkwarden-e2e-fixture",
+  "subtitle": "Deliberately insecure AWS and Azure Terraform (test fixture, not a real system).",
+  "source": ".",
+  "architecture": {
+    "components": [
+      { "id": "internet", "type": "external", "label": "Internet", "sublabel": "any client", "pos": [40, 200], "size": [150, 60], "entry": true },
+      { "id": "aws-sg", "type": "security", "label": "Security group", "sublabel": "aws_security_group.wide_open", "pos": [260, 200], "size": [170, 60], "match": { "resources": ["aws_security_group.wide_open"] } },
+      { "id": "aws-db", "type": "database", "label": "Database", "sublabel": "aws_db_instance.unencrypted", "pos": [500, 120], "size": [180, 60], "asset": true, "match": { "resources": ["aws_db_instance.unencrypted"] } },
+      { "id": "aws-ebs", "type": "cloud", "label": "Volume", "sublabel": "aws_ebs_volume.unencrypted", "pos": [500, 200], "size": [180, 60], "asset": true, "match": { "resources": ["aws_ebs_volume.unencrypted"] } },
+      { "id": "aws-s3", "type": "cloud", "label": "Bucket", "sublabel": "aws_s3_bucket.unencrypted", "pos": [500, 280], "size": [180, 60], "asset": true, "match": { "resources": ["aws_s3_bucket.unencrypted"] } },
+      { "id": "az-nsg", "type": "security", "label": "Network security group", "sublabel": "azurerm_network_security_group.eval", "pos": [260, 440], "size": [200, 60], "match": { "resources": ["azurerm_network_security_group.eval", "azurerm_resource_group.eval"] } },
+      { "id": "az-storage", "type": "cloud", "label": "Storage account", "sublabel": "azurerm_storage_account.insecure", "pos": [540, 440], "size": [200, 60], "asset": true, "match": { "resources": ["azurerm_storage_account.insecure", "azurerm_storage_container.public"] } }
+    ],
+    "boundaries": [
+      { "kind": "region", "label": "AWS", "wraps": ["aws-sg", "aws-db", "aws-ebs", "aws-s3"] },
+      { "kind": "region", "label": "Azure", "wraps": ["az-nsg", "az-storage"] }
+    ],
+    "connections": [
+      { "from": "internet", "to": "aws-sg", "label": "SSH :22" },
+      { "from": "aws-sg", "to": "aws-db" },
+      { "from": "aws-sg", "to": "aws-ebs" },
+      { "from": "aws-sg", "to": "aws-s3" },
+      { "from": "internet", "to": "az-nsg" },
+      { "from": "az-nsg", "to": "az-storage" }
+    ]
+  }
+}
