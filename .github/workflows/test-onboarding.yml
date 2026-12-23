@@ -13,7 +13,7 @@ concurrency:
 jobs:
   arkwarden:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,5 +42,6 @@ jobs:
           api_token: ${{ secrets.ARKWARDEN_API_TOKEN }}
         env:
           API_URL: https://arkwarden.io
+          LOG_LEVEL: debug
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GH_TOKEN: ${{ github.token }} # the run acts as this job's token; no GitHub App is needed
