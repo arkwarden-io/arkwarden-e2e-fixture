@@ -1,6 +1,6 @@
 # Test fixture: deliberately insecure, never applied.
 terraform {
-  required_version = ">= 1.9.0"
+  required_version = "~> 1.9"
 
   required_providers {
     aws = {
@@ -17,5 +17,5 @@ provider "aws" {
 resource "aws_ebs_volume" "data" {
   availability_zone = "eu-west-2a"
   size              = 10
-  encrypted         = false
+  encrypted         = true
 }
