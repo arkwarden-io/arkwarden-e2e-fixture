@@ -120,3 +120,17 @@ resource "azurerm_network_security_group" "eval" {
     destination_address_prefix = "*"
   }
 }
+
+# Test change for the review workflow: SSH open to the internet.
+resource "aws_security_group" "ssh_open" {
+  name        = "ssh-open"
+  description = "Fixture: SSH open to the internet"
+
+  ingress {
+    description = "SSH"
+    from_port   = 22
+    to_port     = 22
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+}

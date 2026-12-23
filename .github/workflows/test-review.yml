@@ -1,0 +1,108 @@
+# .github/workflows/arkwarden-review.yml
+name: ArkWarden PR review
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+permissions:
+  contents: read
+  pull-requests: write
+concurrency:
+  group: arkwarden-tf-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true # a newer push supersedes the in-flight review
+jobs:
+  identity:
+    name: ArkWarden identity
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Mints the OIDC token that gets the claim. It runs no checkout and no model.
+    permissions:
+      id-token: write # proves the repository to ArkWarden Cloud (no token secret)
+    outputs:
+      claim: ${{ steps.session.outputs.claim }}
+    steps:
+      - id: session
+        run: |
+          set -euo pipefail
+          oidc=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=arkwarden-import-api:https://arkwarden.io" | jq -r .value)
+          echo "::add-mask::$oidc"
+          # A run token that lives as long as the review job may run, pinned to this repository.
+          # The token stays with Cloud: only a one-time claim id comes back, which the review job redeems.
+          reply=$(curl -fsS -X POST -H "X-GitHub-OIDC-Token: $oidc" -H "x-run-token-ttl-seconds: 2400" -H "x-run-token-claim: 1" "https://arkwarden.io/api/v1/session")
+          echo "claim=$(jq -r .claim <<<"$reply")" >> "$GITHUB_OUTPUT"
+  review:
+    name: ArkWarden review run
+    needs: identity
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # A job's own permissions replace the workflow's, so the two above are repeated.
+    permissions:
+      id-token: write # proves this job is part of the run when it redeems the claim; the action then drops its OIDC request variables
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the base is scanned too, so the full history is needed
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_wrapper: false # the wrapper pollutes `validate -json` stdout
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          # renovate: datasource=github-releases depName=aquasecurity/trivy
+          version: v0.76.2 # pin the TOOL too: a SHA-pinned action still installs floating-latest
+          cache: true
+      - id: python
+        run: echo "version=$(python3 -c 'import platform; print(platform.python_version())')" >> "$GITHUB_OUTPUT"
+      - id: checkov-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.local/pipx/venvs/checkov
+            ~/.local/bin/checkov
+          # renovate: datasource=pypi depName=checkov
+          key: checkov-3.3.22-asteval-1.0.10-${{ runner.os }}-py${{ steps.python.outputs.version }}
+      - if: steps.checkov-cache.outputs.cache-hit != 'true'
+        # checkov pins asteval 1.0.6 exactly; 1.0.9 fixed its sandbox escapes, so raise it.
+        run: |
+          pipx install checkov==3.3.22
+          pipx runpip checkov install asteval==1.0.10
+      - id: review
+        uses: arkwarden-io/arkwarden-refactor@4e68be41701d70c9e9f58747705840ad462ee7c2a4499cc33b12a2d7ea9baff9 # v0.2.14
+        with:
+          mode: terraformcodereview
+          # No ANTHROPIC_API_KEY secret: name a managed model. Using another provider's key? Delete this line.
+          model: ${{ secrets.ANTHROPIC_API_KEY == '' && 'anthropic/claude-sonnet' || '' }}
+          api_token: claim:${{ needs.identity.outputs.claim }} # redeemed for this run; no GitHub token is sent
+          # block_on_inconclusive: 'true' # uncomment to also block "Not verified" reviews
+        env:
+          API_URL: https://arkwarden.io
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Enforce the findings and policy gates
+        # Blocks when either gate is 'fail'. An 'inconclusive' (Not verified) review blocks via block_on_inconclusive above, which fails the Action's own step.
+        if: steps.review.outputs.findings-gate == 'fail' || steps.review.outputs.policy-gate == 'fail'
+        env:
+          FINDINGS_GATE: ${{ steps.review.outputs.findings-gate }}
+          POLICY_GATE: ${{ steps.review.outputs.policy-gate }}
+        run: |
+          if [ "$FINDINGS_GATE" = "fail" ]; then echo "::error title=Gate::the findings gate failed; see the review"; fi
+          if [ "$POLICY_GATE" = "fail" ]; then echo "::error title=Gate::the policy gate failed; see the review"; fi
+          exit 1
+  gate:
+    name: ArkWarden review
+    needs: [identity, review]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require a finished review
+        env:
+          IDENTITY: ${{ needs.identity.result }}
+          REVIEW: ${{ needs.review.result }}
+        run: |
+          if [ "$IDENTITY" != "success" ] || [ "$REVIEW" != "success" ]; then
+            echo "::error::the review did not run to completion (a fork pull request has no id-token)"
+            exit 1
+          fi
