@@ -1,0 +1,46 @@
+# .github/workflows/arkwarden.yml
+name: ArkWarden
+on:
+  push:
+    branches: [test/generated-onboarding]
+permissions:
+  contents: write # push the remediation branch
+  pull-requests: write # open the remediation PR
+# An overlapping scheduled run and manual dispatch must not open duplicate PRs.
+concurrency:
+  group: arkwarden-remediate
+  cancel-in-progress: false
+jobs:
+  arkwarden:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # full history so base-ref / diff-scope resolution works
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_wrapper: false # the wrapper pollutes `validate -json` stdout
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          # renovate: datasource=github-releases depName=aquasecurity/trivy
+          version: v0.76.2 # pin the TOOL too: a SHA-pinned action still installs floating-latest
+      - name: Install checkov
+        # checkov pins asteval 1.0.6 exactly; 1.0.9 fixed its sandbox escapes, so raise it.
+        run: |
+          pipx install checkov==3.3.22
+          pipx runpip checkov install asteval==1.0.10
+      - uses: arkwarden-io/arkwarden-refactor@4e68be41701d70c9e9f58747705840ad462ee7c2a4499cc33b12a2d7ea9baff9 # v0.2.14
+        with:
+          mode: remediate
+          # No ANTHROPIC_API_KEY secret: name a managed model. Using another provider's key? Delete this line.
+          max_prs: '1'
+          # restricted = push feature branches only; the default branch, tags and
+          # branch deletes stay blocked.
+          push: restricted
+          api_token: ${{ secrets.ARKWARDEN_API_TOKEN }}
+        env:
+          API_URL: https://arkwarden.io
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GH_TOKEN: ${{ github.token }} # the run acts as this job's token; no GitHub App is needed
