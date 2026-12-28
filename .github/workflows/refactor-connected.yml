@@ -44,7 +44,7 @@ jobs:
           pipx install checkov==3.3.22
           pipx runpip checkov install asteval==1.0.10
       - name: Run ArkWarden
-        uses: arkwarden-io/arkwarden-refactor@7d0ff06c4d32bf6aeaaf8f6e4b2f1fe56735fa8c84f8a9876bba26471859aea6 # v0.2.20
+        uses: arkwarden-io/arkwarden-refactor@6baf3857cd8559b4e31776422e0041f0ff58397b594150dcb068d4277a92f873 # v0.2.21
         with:
           mode: Refactor
           max_prs: "1"
