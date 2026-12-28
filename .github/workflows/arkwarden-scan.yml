@@ -24,7 +24,7 @@ jobs:
           fetch-depth: 0 # full history, so the pull request's base can be read
           persist-credentials: false
       - id: scan
-        uses: arkwarden-io/arkwarden-scan@a14cbc4ea371fc7982b80937c211a0c280497cee1d30d34e7f751e90fd40d9b2 # v0.1.9
+        uses: arkwarden-io/arkwarden-scan@a81385875675cc93171ffa3e7565a820b82919bfec58455f306c811f763c6e06 # v0.1.13
         with:
           # A failed gate fails a pull request's check. A push run must succeed: Blastmap compares pull requests
           # with the last successful push run of this workflow, so a failed one would leave them without a base.
