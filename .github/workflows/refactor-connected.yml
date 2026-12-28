@@ -1,0 +1,70 @@
+# Test fixture: ArkWarden Refactor connected to ArkWarden Cloud without a stored token, on the free hosted model.
+# Cases ORG-41 (the organisation's approved modules reach a run), REF-20 and REF-65. No secret, no spend.
+# Built from the product's own examples/refactor.yml. It moves one resource, the S3 bucket, into a registry module.
+name: refactor-connected
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: refactor-connected
+  cancel-in-progress: false
+
+jobs:
+  identity:
+    name: ArkWarden identity
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write # proves the repository to ArkWarden Cloud (no token secret)
+    outputs:
+      claim: ${{ steps.session.outputs.claim }}
+    steps:
+      - id: session
+        run: |
+          set -euo pipefail
+          oidc=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=arkwarden-import-api%3Ahttps%3A%2F%2Farkwarden.io" | jq -r .value)
+          echo "::add-mask::$oidc"
+          reply=$(curl -fsS -X POST -H "X-GitHub-OIDC-Token: $oidc" -H "x-run-token-ttl-seconds: 2700" -H "x-run-token-claim: 1" "https://arkwarden.io/api/v1/session")
+          echo "claim=$(jq -r .claim <<<"$reply")" >> "$GITHUB_OUTPUT"
+
+  refactor:
+    needs: identity
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      id-token: write # redeems the claim; the action then drops its OIDC request variables
+      contents: write # push the arkwarden/refactor-* branch
+      pull-requests: write # open the pull request
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.76.2
+          cache: true
+      - name: Install checkov
+        run: |
+          pipx install checkov==3.3.22
+          pipx runpip checkov install asteval==1.0.10
+      - name: Run ArkWarden
+        uses: arkwarden-io/arkwarden-refactor@7d0ff06c4d32bf6aeaaf8f6e4b2f1fe56735fa8c84f8a9876bba26471859aea6 # v0.2.20
+        with:
+          mode: Refactor
+          max_prs: "1"
+          push: restricted
+          allow_free_model: "true"
+          refactor_source: third-party
+          refactor_instructions: Limit this run to aws_s3_bucket.unencrypted in main.tf. Leave every other resource as it is.
+          api_token: claim:${{ needs.identity.outputs.claim }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
