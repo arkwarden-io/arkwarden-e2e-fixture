@@ -20,27 +20,28 @@ provider "aws" {
   skip_region_validation      = true
 }
 
-resource "aws_s3_bucket" "data" {
-  bucket = "arkwarden-fixture-dev-data"
+moved {
+  from = aws_s3_bucket.data
+  to   = module.data.aws_s3_bucket.this
+}
+
+moved {
+  from = aws_s3_bucket_versioning.data
+  to   = module.data.aws_s3_bucket_versioning.this
+}
+
+moved {
+  from = aws_s3_bucket_public_access_block.data
+  to   = module.data.aws_s3_bucket_public_access_block.this
+}
+
+module "data" {
+  source = "../../modules/s3"
+
+  bucket_name        = "arkwarden-fixture-dev-data"
+  versioning_enabled = true
 
   tags = {
     Environment = "dev"
   }
-}
-
-resource "aws_s3_bucket_versioning" "data" {
-  bucket = aws_s3_bucket.data.id
-
-  versioning_configuration {
-    status = "Enabled"
-  }
-}
-
-resource "aws_s3_bucket_public_access_block" "data" {
-  bucket = aws_s3_bucket.data.id
-
-  block_public_acls       = true
-  block_public_policy     = true
-  ignore_public_acls      = true
-  restrict_public_buckets = true
 }
