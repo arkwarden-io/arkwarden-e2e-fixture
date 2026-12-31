@@ -20,7 +20,9 @@ provider "aws" {
   skip_region_validation      = true
 }
 
-resource "aws_s3_bucket" "logs" {
+module "logs" {
+  source = "../../modules/logs"
+
   bucket = "arkwarden-fixture-dev-logs"
 
   tags = {
@@ -29,10 +31,12 @@ resource "aws_s3_bucket" "logs" {
   }
 }
 
-resource "aws_s3_bucket_versioning" "logs" {
-  bucket = aws_s3_bucket.logs.id
+moved {
+  from = aws_s3_bucket.logs
+  to   = module.logs.aws_s3_bucket.logs
+}
 
-  versioning_configuration {
-    status = "Enabled"
-  }
+moved {
+  from = aws_s3_bucket_versioning.logs
+  to   = module.logs.aws_s3_bucket_versioning.logs
 }
