@@ -12,42 +12,17 @@ provider "aws" {
   region = "eu-west-2"
 }
 
-resource "aws_s3_bucket" "logs" {
-  bucket = "arkwarden-e2e-access-logs"
+module "logs" {
+  source = "./modules/logs"
 
-  tags = {
-    Purpose = "access logs"
-  }
-}
-
-resource "aws_s3_bucket_public_access_block" "logs" {
-  bucket = aws_s3_bucket.logs.id
-
+  bucket                  = "arkwarden-e2e-access-logs"
+  tags                    = { Purpose = "access logs" }
   block_public_acls       = true
   block_public_policy     = true
   ignore_public_acls      = true
   restrict_public_buckets = true
-}
-
-resource "aws_s3_bucket_versioning" "logs" {
-  bucket = aws_s3_bucket.logs.id
-
-  versioning_configuration {
-    status = "Enabled"
-  }
-}
-
-resource "aws_s3_bucket_lifecycle_configuration" "logs" {
-  bucket = aws_s3_bucket.logs.id
-
-  rule {
-    id     = "expire"
-    status = "Enabled"
-
-    filter {}
-
-    expiration {
-      days = 90
-    }
-  }
+  versioning_status       = "Enabled"
+  lifecycle_rule_id       = "expire"
+  lifecycle_rule_status   = "Enabled"
+  expiration_days         = 90
 }
