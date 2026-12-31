@@ -1,0 +1,33 @@
+# Refactor with only Terraform installed: no Trivy, Checkov or tflint.
+name: tidy-no-scanners
+on:
+  push:
+    branches: ["test/no-scanners-*"]
+permissions: {}
+jobs:
+  refactor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write # push the arkwarden/refactor-* branch
+      pull-requests: write # open the pull request
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - name: Confirm that no scanner is installed
+        run: for t in trivy checkov tflint; do if command -v "$t"; then echo "::error::$t is installed"; exit 1; fi; done
+      - name: Run ArkWarden
+        uses: arkwarden-io/arkwarden-refactor@b771137e203ac44d9a69e2b9ef49251e245b9cdd8f26df252e7fdddba839dbc8 # v0.2.24
+        with:
+          mode: Refactor
+          max_prs: "1"
+          refactor_source: author
+          allow_free_model: "true"
+        env:
+          GH_TOKEN: ${{ github.token }}
