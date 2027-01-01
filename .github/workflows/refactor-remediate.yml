@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: ["", test/remediate-base]
+        ref: [test/remediate-base]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -43,7 +43,7 @@ jobs:
           pipx install checkov==3.3.22
           pipx runpip checkov install asteval==1.0.10
       - name: ArkWarden Refactor (remediate)
-        uses: arkwarden-io/arkwarden-refactor@c3ee1887ad7711e9d6491fb33498c4c38e156c5184bc7f894575586f8058525a # fix/base-branch-start
+        uses: arkwarden-io/arkwarden-refactor@86121c0c29316261fb87a3e5e9c06aa4dd0f8720ad41199487f10b10aec78507 # v0.2.25
         with:
           mode: remediate
           base_branch: test/remediate-base
