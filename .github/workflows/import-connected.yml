@@ -1,0 +1,73 @@
+# Test fixture: ArkWarden Import connected to ArkWarden Cloud with an organisation API token. It imports three resources
+# from the Floci AWS emulator, then changes one and checks for drift. No cloud account, no spend. The token exists only
+# while a test runs: it is revoked afterwards. Run it on main: the Cloud shows the results of the default branch only.
+# The action is pinned to a commit of its main, which sends GitHub's proof of the branch along with a token.
+name: import-connected
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: import-connected
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # prove the repository and the branch to ArkWarden Cloud
+    env:
+      AWS_ENDPOINT_URL: http://localhost:4566
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_REGION: us-east-1
+    services:
+      floci:
+        image: floci/floci:2.7.0@sha256:a1e100040c3930a17ac3cf475a26688bd9c11b87ddfed37a3064259312338687
+        ports:
+          - 4566:4566
+        env:
+          FLOCI_BASE_URL: https://sqs.us-east-1.floci.invalid
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+      - name: Create the resources
+        run: |
+          for _ in $(seq 30); do curl -s -o /dev/null http://localhost:4566/ && break; sleep 2; done
+          aws sqs create-queue --queue-name fixture-orders
+          aws s3api create-bucket --bucket arkwarden-e2e-fixture-logs
+          vpc=$(aws ec2 create-vpc --cidr-block 10.20.0.0/16 --query Vpc.VpcId --output text)
+          aws ec2 create-security-group --group-name fixture-web --description "Fixture web" --vpc-id "$vpc"
+      - name: Import
+        uses: arkwarden-io/arkwarden-import@4ee995b656ba33e6403190737eaccb311e5e218f64ef29f0e21401de3bb79015 # main, 1 January 2027
+        with:
+          version: v0.1.5
+          engine: terraform
+          provider: aws
+          services: sqs,s3,vpc,sg
+          regions: us-east-1
+          control-plane-url: https://arkwarden.io
+          control-plane-token: ${{ secrets.E2E_CLOUD_TOKEN }}
+      - name: Change a resource outside Terraform
+        run: |
+          url=$(aws sqs get-queue-url --queue-name fixture-orders --query QueueUrl --output text)
+          aws sqs set-queue-attributes --queue-url "$url" --attributes VisibilityTimeout=120
+      - name: Check for drift
+        uses: arkwarden-io/arkwarden-import@4ee995b656ba33e6403190737eaccb311e5e218f64ef29f0e21401de3bb79015 # main, 1 January 2027
+        with:
+          version: v0.1.5
+          engine: terraform
+          provider: aws
+          import: "false"
+          drift: report
+          control-plane-url: https://arkwarden.io
+          control-plane-token: ${{ secrets.E2E_CLOUD_TOKEN }}
