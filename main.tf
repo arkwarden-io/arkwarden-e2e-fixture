@@ -103,6 +103,12 @@ resource "azurerm_storage_container" "public" {
 }
 
 # --- azure-nsg-ssh-from-internet --------------------------------------------
+variable "allowed_ssh_source_cidr" {
+  type        = string
+  description = "Private CIDR permitted to reach SSH; narrow to the management network."
+  default     = "10.0.0.0/8"
+}
+
 resource "azurerm_network_security_group" "eval" {
   name                = "iw-eval-nsg"
   location            = azurerm_resource_group.eval.location
@@ -116,7 +122,7 @@ resource "azurerm_network_security_group" "eval" {
     protocol                   = "Tcp"
     source_port_range          = "*"
     destination_port_range     = "22"
-    source_address_prefix      = "*"
+    source_address_prefix      = var.allowed_ssh_source_cidr
     destination_address_prefix = "*"
   }
 }
