@@ -1,5 +1,5 @@
 # Test fixture: ArkWarden Import connected to ArkWarden Cloud with an organisation API token. It imports three resources
-# from the Floci AWS emulator, then changes one and checks for drift. No cloud account, no spend. The token exists only
+# from the Floci AWS emulator, applies the import, then changes one and checks for drift. No cloud account, no spend. The token exists only
 # while a test runs: it is revoked afterwards. Run it on main: the Cloud shows the results of the default branch only.
 # The action is pinned to a commit of its main, which sends GitHub's proof of the branch along with a token.
 name: import-connected
@@ -57,6 +57,11 @@ jobs:
           regions: us-east-1
           control-plane-url: https://arkwarden.io
           control-plane-token: ${{ secrets.E2E_CLOUD_TOKEN }}
+      - name: Apply the import # drift compares the cloud with the state, so a root has to be applied first
+        run: |
+          cd infrastructure/aws/000000000000/us-east-1
+          terraform init -input=false -no-color
+          terraform apply -input=false -auto-approve -no-color
       - name: Change a resource outside Terraform
         run: |
           url=$(aws sqs get-queue-url --queue-name fixture-orders --query QueueUrl --output text)
