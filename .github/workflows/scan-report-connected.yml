@@ -1,0 +1,27 @@
+# Test fixture: the ArkWarden Scan report workflow ArkWarden Cloud generates for a new repository, started by hand only.
+# The token exists only while a test runs: it is revoked afterwards. Only a run on main reports.
+name: ArkWarden Scan report
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: arkwarden-scan-report
+  cancel-in-progress: false
+jobs:
+  scan:
+    name: ArkWarden Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: arkwarden-io/arkwarden-scan@935ecca674eacee85088140451f0dca8dc5f024088a271cbdf16edee12d50f3b # v0.1.15
+        with:
+          cloud: true
+          # On a public repository anyone can read the job summary: count the findings there, do not name them.
+          details: ${{ github.event.repository.private && 'auto' || 'counts' }}
+          api-token: ${{ secrets.E2E_CLOUD_TOKEN }} # the API token, from a repository secret
+          fail-on: never # this run reports; the pull request workflow is the one that blocks
