@@ -1,5 +1,5 @@
 # Test fixture: ArkWarden Refactor in a writing mode on a public repository, with the free hosted model. No secret and
-# no spend. It may open two pull requests, one for each finding; nothing is merged and nothing is applied.
+# no spend. The base is a copy of main, because an open pull request on main already changes main.tf. It may open two pull requests, one for each finding; nothing is merged and nothing is applied.
 name: refactor-remediate
 
 on:
@@ -40,7 +40,7 @@ jobs:
         uses: arkwarden-io/arkwarden-refactor@86121c0c29316261fb87a3e5e9c06aa4dd0f8720ad41199487f10b10aec78507 # v0.2.25
         with:
           mode: remediate
-          base_branch: main
+          base_branch: test/remediate-base
           severity_threshold: medium
           grouping: rule
           max_prs: "2"
