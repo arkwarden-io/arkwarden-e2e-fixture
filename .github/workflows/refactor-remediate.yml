@@ -1,0 +1,50 @@
+# Test fixture: ArkWarden Refactor in a writing mode on a public repository, with the free hosted model. No secret and
+# no spend. It may open two pull requests, one for each finding; nothing is merged and nothing is applied.
+name: refactor-remediate
+
+on:
+  push:
+    branches: [test/remediate-two-concerns]
+
+permissions: {}
+
+concurrency:
+  group: refactor-remediate
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.76.2
+          cache: true
+      - name: Install checkov
+        run: |
+          pipx install checkov==3.3.22
+          pipx runpip checkov install asteval==1.0.10
+      - name: ArkWarden Refactor (remediate)
+        uses: arkwarden-io/arkwarden-refactor@86121c0c29316261fb87a3e5e9c06aa4dd0f8720ad41199487f10b10aec78507 # v0.2.25
+        with:
+          mode: remediate
+          base_branch: main
+          severity_threshold: medium
+          grouping: rule
+          max_prs: "2"
+          push: restricted
+          timeout: 35m
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
