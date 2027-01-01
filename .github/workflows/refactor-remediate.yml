@@ -14,6 +14,11 @@ concurrency:
 
 jobs:
   run:
+    name: start from ${{ matrix.ref || 'this branch' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ["", test/remediate-base]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -22,6 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ matrix.ref }}
           fetch-depth: 0
           persist-credentials: false
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
@@ -37,7 +43,7 @@ jobs:
           pipx install checkov==3.3.22
           pipx runpip checkov install asteval==1.0.10
       - name: ArkWarden Refactor (remediate)
-        uses: arkwarden-io/arkwarden-refactor@86121c0c29316261fb87a3e5e9c06aa4dd0f8720ad41199487f10b10aec78507 # v0.2.25
+        uses: arkwarden-io/arkwarden-refactor@c3ee1887ad7711e9d6491fb33498c4c38e156c5184bc7f894575586f8058525a # fix/base-branch-start
         with:
           mode: remediate
           base_branch: test/remediate-base
