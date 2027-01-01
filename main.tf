@@ -92,7 +92,7 @@ resource "azurerm_storage_account" "insecure" {
   location                        = azurerm_resource_group.eval.location
   account_tier                    = "Standard"
   account_replication_type        = "LRS"
-  min_tls_version                 = "TLS1_0"
+  min_tls_version                 = "TLS1_2"
   allow_nested_items_to_be_public = true
 }
 
