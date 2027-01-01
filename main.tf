@@ -38,7 +38,16 @@ provider "azurerm" {
 # --- aws-s3-encryption -------------------------------------------------------
 # No server-side encryption configuration. AWS applies SSE-S3 by default since
 # January 2023, so what this now lacks is KMS encryption — a medium finding.
-resource "aws_s3_bucket" "unencrypted" {
+# Adopted via third-party module (b.4, proposed-unproven): carries the existing bucket over.
+moved {
+  from = aws_s3_bucket.unencrypted
+  to   = module.s3_unencrypted.aws_s3_bucket.this[0]
+}
+
+module "s3_unencrypted" {
+  source  = "terraform-aws-modules/s3-bucket/aws"
+  version = "4.1.2"
+
   bucket = "iw-eval-unencrypted-bucket"
 }
 
