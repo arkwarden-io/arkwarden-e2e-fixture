@@ -1,0 +1,194 @@
+# Example: TerraformCodeReview, connected to ArkWarden Cloud without a token secret
+# and without giving the agent an OIDC identity. Compare terraform-code-review.yml,
+# which runs on its own and reports nowhere.
+#
+# Two jobs. `identity` trades GitHub's OIDC token for a short-lived Cloud run token (the
+# ArkWarden GitHub App must be installed on the repository's owner) and passes only a
+# one-time claim on it on. `review` runs the model: it holds `id-token: write` only to
+# prove, with its own OIDC token, that it is part of this run when it redeems the claim
+# (the claim id is visible in the workflow log), and the action drops its OIDC request
+# variables right after, so a prompt-injected agent cannot mint an OIDC token for your
+# cloud roles. It acts as the workflow's own GITHUB_TOKEN (pull-requests: write
+# below), not as an App installation. The action revokes the run token when it ends.
+#
+# TerraformCodeReview — an automated, *.tf-only review on every human PR.
+#
+# A lighter counterpart to the generic Review mode, scoped to the Terraform in a
+# pull request. The Action scans the PR's base and head, and the review comments
+# only on what the PR INTRODUCED: security misconfig, state-destroying edits,
+# version-pin drift, module hygiene. Each review opens with a verdict — whether
+# the PR blocks merge, and what to do next — and a suggestion the Action proved
+# by re-scan can be committed with `@arkwarden apply` (see
+# terraform-code-review-apply.yml). The review itself never edits files, commits,
+# pushes, or opens a PR.
+#
+# To make it a merge gate, mark the check "ArkWarden review" as required in
+# branch protection. That check is the last job, `gate`, and it fails unless BOTH
+# `identity` and `review` succeeded: a pull request from a fork gets no `id-token`,
+# so `identity` fails and `review` is skipped, and GitHub counts a skipped job as
+# passing, so a required check on `review` itself would let that PR through
+# unreviewed. The workflow deliberately has no `paths:` filter: a required check
+# that never runs holds the PR forever. A PR that changes no Terraform and no
+# scanner setting is skipped in seconds and passes. With betterleaks enabled it
+# still gets the secret scan, which decides the gate.
+#
+# Copy into .github/workflows/. Third-party actions below are SHA-pinned (version
+# in the trailing comment) — the supply-chain-safe default; see SECURITY.md.
+
+name: arkwarden-terraform-code-review-cloud
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+
+# No workflow-wide permissions: each job names its own, so nothing is granted by default.
+permissions: {}
+
+concurrency:
+  group: arkwarden-tf-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true # a newer push supersedes the in-flight review
+
+jobs:
+  # Runs no checkout, no scanner and no model: it proves this repository to ArkWarden
+  # Cloud and hands only a one-time claim on (a job output cannot be masked, and the log
+  # shows it, so the job that redeems the claim proves with its own OIDC token that it is
+  # part of this run). The job that runs the model holds `id-token: write` only for that:
+  # the action drops its OIDC request variables as soon as it has redeemed the claim, so
+  # anything that reaches the agent's environment cannot mint an OIDC token for any
+  # audience (an AWS role that trusts this repository included).
+  identity:
+    name: ArkWarden identity
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write # proves the repository to ArkWarden Cloud (no token secret)
+    outputs:
+      claim: ${{ steps.session.outputs.claim }}
+    steps:
+      - id: session
+        run: |
+          set -euo pipefail
+          # Cloud accepts only the origin-bound audience arkwarden-import-api:<origin> (URL-encoded here); the bare name is refused.
+          oidc=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=arkwarden-import-api%3Ahttps%3A%2F%2Farkwarden.io" | jq -r .value)
+          echo "::add-mask::$oidc"
+          # A run token that lives as long as the job below may run (its timeout plus a
+          # margin; Cloud only ever shortens its two-hour default), pinned to this repository.
+          reply=$(curl -sS --fail-with-body -X POST -H "X-GitHub-OIDC-Token: $oidc" -H "x-run-token-ttl-seconds: 2400" -H "x-run-token-claim: 1" "https://arkwarden.io/api/v1/session") || { echo "::error title=ArkWarden session::$(jq -r ".error // empty" <<<"$reply")"; exit 1; }
+          echo "claim=$(jq -r .claim <<<"$reply")" >> "$GITHUB_OUTPUT"
+
+  review:
+    needs: identity
+    name: ArkWarden review run # not the required check: `gate` below is
+    runs-on: ubuntu-latest
+    # Least privilege, and exactly this: the job token is the agent's GitHub identity, so it
+    # carries nothing the review does not use. (Redeeming the claim sends no GitHub token.) The review never commits. Grant `contents: write`
+    # only if you want the review to resolve the threads of findings a later push fixed —
+    # GitHub requires it for that one call; without it the review says which threads are
+    # fixed and leaves them to you.
+    permissions:
+      id-token: write # proves this job is part of the run when it redeems the claim; the action then drops its OIDC request variables, so the model cannot mint a token
+      contents: read
+      pull-requests: write # submit the review + inline comments
+    # Read-only review: opens no PR, so it never needs the 90-min ceiling the
+    # PR-opening modes get. 30 min caps a wedged run well above a normal review.
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # the Action fetches the base and fork point it needs
+          persist-credentials: false # the action does its own scoped git auth
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      # Without the scanners there is no scan delta to review — only the model's
+      # own reading.
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.76.2 # pin the TOOL too: a SHA-pinned action still installs floating-latest
+          cache: true
+      # checkov takes most of a minute to install; its environment is cached per
+      # version and Python, so the install runs only when either changes.
+      - id: python
+        run: echo "version=$(python3 -c 'import platform; print(platform.python_version())')" >> "$GITHUB_OUTPUT"
+      - id: checkov-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.local/pipx/venvs/checkov
+            ~/.local/bin/checkov
+          key: checkov-3.3.22-asteval-1.0.10-${{ runner.os }}-py${{ steps.python.outputs.version }}
+      - if: steps.checkov-cache.outputs.cache-hit != 'true'
+        # checkov pins asteval 1.0.6 exactly; 1.0.9 fixed its sandbox escapes, so raise it.
+        run: |
+          pipx install checkov==3.3.22
+          pipx runpip checkov install asteval==1.0.10
+
+      # Optional: scan the lines a PR adds for secrets with betterleaks v2 (MIT).
+      # Uncomment this step and `tools_enabled` below. Found credentials are never
+      # checked against their provider, and the report is redacted.
+      # - name: Install betterleaks
+      #   working-directory: ${{ runner.temp }}
+      #   run: |
+      #     v=2.0.3
+      #     base="https://github.com/betterleaks/betterleaks/releases/download/v$v"
+      #     curl -fsSLO "$base/betterleaks_${v}_linux_x64.tar.gz"
+      #     curl -fsSLO "$base/checksums.txt"
+      #     grep " betterleaks_${v}_linux_x64.tar.gz$" checksums.txt | sha256sum -c -
+      #     mkdir -p bin && tar -xzf "betterleaks_${v}_linux_x64.tar.gz" -C bin betterleaks
+      #     echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: ArkWarden Terraform code review
+        id: review
+        uses: arkwarden-io/arkwarden-refactor@86121c0c29316261fb87a3e5e9c06aa4dd0f8720ad41199487f10b10aec78507 # v0.2.25
+        with:
+          mode: terraformcodereview # vetted, read-only — submits a PR review, opens no PR
+          allow_free_model: "true" # no paid model in this repository
+          api_token: claim:${{ needs.identity.outputs.claim }} # a one-time claim on the run token, redeemed by naming this run; no GitHub token is sent
+          # tools_enabled: +betterleaks
+        env:
+          GH_TOKEN: ${{ github.token }} # the run acts as the job token, not as an App installation
+          API_URL: https://arkwarden.io # without it the run reports nothing to ArkWarden Cloud
+
+      # The gate: fail the check when the PR introduces a finding at or above
+      # `severity_threshold`, or one on a `required_controls` control. A crashed
+      # run fails the check on its own, so the gate fails closed. Only `pass`
+      # passes: `inconclusive` (a scanner did not run, as on a fork pull request,
+      # where Terraform cannot) fails the check too, so a required check never
+      # goes green on a PR that was not checked.
+      - name: Enforce the findings gate
+        if: steps.review.outputs.findings-gate != 'pass'
+        env:
+          GATE: ${{ steps.review.outputs.findings-gate }}
+          NEW_COUNT: ${{ steps.review.outputs.findings-new-count }}
+        run: |
+          if [ "$GATE" = "fail" ]; then
+            echo "::error title=ArkWarden gate::This pull request introduces $NEW_COUNT new finding(s), and the gate fails on at least one — see the review."
+          else
+            echo "::error title=ArkWarden gate::not checked — the gate did not pass (a fork pull request cannot run terraform, or the scan did not finish). Re-run from a trusted branch or have a maintainer override."
+          fi
+          exit 1
+
+  # The check to mark as required. It runs whatever happened to the jobs above and fails
+  # unless both succeeded, so a review that did not run (no OIDC token on a fork pull
+  # request, a cancelled or skipped job) never shows as a pass.
+  gate:
+    name: ArkWarden review # the check to mark as required
+    needs: [identity, review]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require a finished review
+        env:
+          IDENTITY: ${{ needs.identity.result }}
+          REVIEW: ${{ needs.review.result }}
+        run: |
+          if [ "$IDENTITY" != "success" ] || [ "$REVIEW" != "success" ]; then
+            echo "::error title=ArkWarden review::The review did not run to completion (identity: $IDENTITY, review: $REVIEW). A pull request from a fork has no id-token, so it cannot be reviewed here: have a maintainer re-run it from a trusted branch."
+            exit 1
+          fi
