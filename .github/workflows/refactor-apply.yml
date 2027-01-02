@@ -55,7 +55,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Apply the proven fixes
-        uses: arkwarden-io/arkwarden-refactor@86121c0c29316261fb87a3e5e9c06aa4dd0f8720ad41199487f10b10aec78507 # v0.2.25
+        uses: arkwarden-io/arkwarden-refactor@850b68683a221338884e9d2117c9723d362e485f2073c5a34b71cc8ce2b5dfee # v0.2.26
         with:
           mode: terraformcodereview # the review's own mode: it reads the command from the comment
         env:

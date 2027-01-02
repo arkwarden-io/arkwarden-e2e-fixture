@@ -143,7 +143,7 @@ jobs:
 
       - name: ArkWarden Terraform code review
         id: review
-        uses: arkwarden-io/arkwarden-refactor@86121c0c29316261fb87a3e5e9c06aa4dd0f8720ad41199487f10b10aec78507 # v0.2.25
+        uses: arkwarden-io/arkwarden-refactor@850b68683a221338884e9d2117c9723d362e485f2073c5a34b71cc8ce2b5dfee # v0.2.26
         with:
           mode: terraformcodereview # vetted, read-only — submits a PR review, opens no PR
           allow_free_model: "true" # no paid model in this repository
