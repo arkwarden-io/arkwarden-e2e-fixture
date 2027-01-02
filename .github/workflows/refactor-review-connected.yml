@@ -145,6 +145,7 @@ jobs:
         id: review
         uses: arkwarden-io/arkwarden-refactor@850b68683a221338884e9d2117c9723d362e485f2073c5a34b71cc8ce2b5dfee # v0.2.26
         with:
+          prompt: For every scanner finding that a change to the commented lines fixes, give the exact replacement for those lines as the suggestion of the comment.
           mode: terraformcodereview # vetted, read-only — submits a PR review, opens no PR
           allow_free_model: "true" # no paid model in this repository
           api_token: claim:${{ needs.identity.outputs.claim }} # a one-time claim on the run token, redeemed by naming this run; no GitHub token is sent
